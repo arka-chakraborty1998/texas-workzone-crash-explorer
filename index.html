@@ -1,0 +1,669 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Texas Work Zone Crash Explorer</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+/* Colors follow the project slides: TXST maroon, gold, tan, blush; Arial. Barricade stripes mark the work-zone theme. */
+:root{--maroon:#710000;--maroon2:#501214;--gold:#EAB942;--gold2:#AC9155;--tan:#D7BD8A;--blush:#F7EFEF;--line:#E3D3D3;--ink:#1A1A1A;--ink2:#595959;--mute:#7F7F7F;--bg:#FEFDFB;--night:#15110f}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--ink);font:14px/1.45 Arial,Helvetica,sans-serif}
+.barricade{height:12px;background:repeating-linear-gradient(-45deg,var(--maroon) 0 16px,var(--gold) 16px 32px)}
+.band{background:linear-gradient(100deg,var(--maroon2),var(--maroon) 70%);color:#fff;padding:14px max(2vw,16px) 12px}
+.band-top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:12px 28px}
+.brand{font-size:13px;color:#F2DDA0;font-weight:bold;margin:0 0 4px}
+h1{margin:0;font-size:clamp(21px,2.3vw,30px);line-height:1.12;letter-spacing:-.01em;max-width:900px}
+.band .sub{margin:6px 0 0;color:#EADADA;font-size:13px}
+.figs{display:flex;flex-wrap:wrap;gap:6px 26px}
+.fig b{display:block;font-size:clamp(22px,2.3vw,30px);line-height:1.1;color:var(--gold);white-space:nowrap}
+.fig span{font-size:12px;color:#EADADA}
+.tour{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:12px}
+.tour>span{font-size:13px;font-weight:bold;color:#F2DDA0;margin-right:4px}
+.tour button{font:bold 13px Arial,sans-serif;background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.45);border-radius:999px;padding:6px 12px;cursor:pointer}
+.tour button:hover{background:rgba(255,255,255,.22)}
+.tour button.on{background:var(--gold);color:var(--ink);border-color:var(--gold)}
+.app{display:grid;grid-template-columns:280px minmax(0,1fr) 390px;height:max(640px,calc(100vh - 12px));border-top:1px solid var(--line)}
+.app.nofilters{grid-template-columns:minmax(0,1fr) 390px}
+.app.nofilters aside.filters{display:none}
+aside.filters{overflow-y:auto;padding:10px 14px 20px;border-right:1px solid var(--line);background:#fff}
+.side{overflow-y:auto;border-left:1px solid var(--line);background:#fff}
+.center{display:flex;flex-direction:column;min-height:0}
+.chipbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line);background:#fff}
+.chips{display:flex;flex-wrap:wrap;gap:6px;flex:1;align-items:center}
+.chip{display:inline-flex;align-items:center;gap:6px;background:var(--blush);border:1px solid var(--line);border-radius:999px;padding:3px 4px 3px 10px;font-size:12.5px;white-space:nowrap}
+.chip b{color:var(--maroon)}
+.chip button{border:0;background:var(--maroon);color:#fff;border-radius:50%;width:20px;height:20px;line-height:20px;padding:0;font-size:13px;cursor:pointer}
+.chip.clear{background:#fff;padding:3px 10px;cursor:pointer;color:var(--maroon);font-weight:bold;border-color:var(--maroon)}
+.chips .none{color:var(--mute);font-size:12.5px}
+.ftoggle{font:bold 13px Arial,sans-serif;border:1px solid var(--maroon);background:var(--maroon);color:#fff;border-radius:6px;padding:6px 10px;cursor:pointer;background-image:repeating-linear-gradient(-45deg,transparent 0 6px,rgba(234,185,66,.28) 6px 12px)}
+.ftoggle .cnt{background:var(--gold);color:var(--ink);border-radius:999px;padding:0 6px;margin-left:4px}
+.kpis{display:flex;gap:16px;flex-wrap:wrap}
+.kpi{text-align:right;line-height:1.1}
+.kpi b{display:block;color:var(--maroon);font-size:18px;white-space:nowrap}
+.kpi span{font-size:11.5px;color:var(--ink2)}
+.mapwrap{position:relative;flex:1;min-height:420px}
+#map{position:absolute;inset:0;background:#e9e4dc}
+.mapwrap.night #map{background:#1b1b1b}
+.maptools{position:absolute;z-index:500;top:10px;left:56px;right:10px;display:flex;flex-wrap:wrap;gap:6px;pointer-events:none}
+.maptools>*{pointer-events:auto}
+.pill{background:#fff;border:1px solid var(--line);border-radius:8px;padding:5px 8px;box-shadow:0 1px 3px rgba(0,0,0,.15);display:flex;align-items:center;gap:6px;font-size:13px}
+.pill select{font:inherit;border:0;background:transparent;color:inherit;font-weight:bold;max-width:220px}
+.seg{display:inline-flex;border:1px solid var(--maroon);border-radius:6px;overflow:hidden}
+.seg button{font:bold 12.5px Arial,sans-serif;border:0;background:transparent;color:var(--maroon);padding:4px 9px;cursor:pointer}
+.seg button.on{background:var(--maroon);color:#fff}
+.legend{position:absolute;z-index:500;left:10px;bottom:24px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:12px;box-shadow:0 1px 3px rgba(0,0,0,.15);max-width:270px}
+.legend h4{margin:0 0 4px;font-size:12px;color:var(--maroon)}
+.legend div{display:flex;align-items:center;gap:6px;padding:1px 0}
+.legend div[data-i]{cursor:pointer}
+.legend div.off{opacity:.35}
+.hexsw{width:14px;height:12px;flex:none;clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%)}
+.mapwrap.night .pill,.mapwrap.night .legend{background:#211c1a;color:#eee;border-color:#3a302c}
+.mapwrap.night .legend h4{color:var(--gold)}
+.mapwrap.night .seg{border-color:var(--gold)}.mapwrap.night .seg button{color:var(--gold)}.mapwrap.night .seg button.on{background:var(--gold);color:var(--ink)}
+.mapwrap.night .pill select option{color:#000}
+.tip{position:absolute;z-index:600;pointer-events:none;background:#1A1A1A;color:#fff;border-radius:6px;padding:6px 9px;font-size:12.5px;line-height:1.35;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.3)}
+.tip b{color:var(--gold)}
+.hint{position:absolute;z-index:500;right:10px;bottom:24px;background:rgba(26,26,26,.82);color:#fff;border-radius:6px;padding:5px 9px;font-size:12px}
+.sw{width:11px;height:11px;border-radius:50%;flex:none;border:1px solid rgba(0,0,0,.25)}
+.loading{position:absolute;inset:0;z-index:900;display:grid;place-items:center;background:rgba(254,253,251,.92);font-size:15px;color:var(--maroon);font-weight:bold}
+h3{margin:14px 0 6px;font-size:14px;color:var(--maroon);border-bottom:1px solid var(--line);padding-bottom:3px}
+.fgroup{margin:0 0 4px}
+.fgroup summary{cursor:pointer;font-weight:bold;padding:5px 0;list-style:none;display:flex;justify-content:space-between}
+.fgroup summary::-webkit-details-marker{display:none}
+.fgroup summary em{font-style:normal;font-weight:normal;color:var(--mute);font-size:12px}
+.fgroup summary em.act{color:var(--maroon);font-weight:bold}
+.opts label{display:flex;align-items:center;gap:6px;padding:2px 0;font-size:13px;cursor:pointer}
+.opts .n{margin-left:auto;color:var(--mute);font-size:12px;font-variant-numeric:tabular-nums}
+.opts .mini{font-size:12px;color:var(--maroon);cursor:pointer;background:none;border:0;padding:0 6px 0 0;text-decoration:underline}
+input[type=checkbox]{accent-color:var(--maroon)}
+.btn{display:inline-block;background:var(--maroon);color:#fff;border:0;border-radius:6px;padding:8px 12px;font:bold 13px Arial,sans-serif;cursor:pointer;text-decoration:none}
+.btn.alt{background:#fff;color:var(--maroon);border:1px solid var(--maroon)}
+.btn.gold{background:var(--gold);color:var(--ink)}
+.btn:hover{filter:brightness(1.12)}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.field{display:flex;flex-direction:column;gap:3px;margin:6px 0}
+.field input,.field select{font:14px Arial,sans-serif;padding:6px 8px;border:1px solid #c9b8b8;border-radius:6px;background:#fff;width:100%}
+.range{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.panel{padding:12px 14px;border-bottom:1px solid var(--line)}
+.panel h2{margin:0 0 8px;font-size:15px;color:var(--maroon)}
+.empty{background:var(--blush);border-radius:8px;padding:12px;color:var(--ink2)}
+.det{display:grid;grid-template-columns:max-content 1fr;gap:3px 12px;font-size:13px;margin:8px 0}
+.det dt{color:var(--maroon);font-weight:bold}.det dd{margin:0}
+.sev{display:inline-block;border-radius:4px;padding:1px 7px;color:#fff;font-weight:bold;font-size:12px}
+iframe.gm{width:100%;height:250px;border:0;border-radius:8px;margin-top:8px;background:#eee}
+.bars .b{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 52px 48px;gap:6px;align-items:center;font-size:12.5px;padding:2px 0}
+.bars .b .t{display:flex;gap:6px;align-items:center;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.bars .trk{height:10px;background:#f1eaea;border-radius:2px;overflow:hidden}
+.bars .trk i{display:block;height:100%;border-radius:0 3px 3px 0}
+.bars .v{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bars .h{font-size:11.5px;color:var(--mute)}
+.years{display:flex;align-items:flex-end;gap:4px;height:120px;margin-top:6px}
+.years .c{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;font-size:11px;color:var(--ink2)}
+.years .s{width:100%;display:flex;flex-direction:column-reverse;border-radius:3px 3px 0 0;overflow:hidden}
+.years .s i{display:block;border-top:1px solid #fff}
+.key{display:flex;gap:12px;font-size:12px;color:var(--ink2);margin-top:4px}
+.key span{display:flex;align-items:center;gap:5px}
+table{border-collapse:collapse;width:100%;font-size:12.5px}
+th{background:var(--maroon);color:#fff;text-align:left;padding:5px 6px;font-weight:bold;position:sticky;top:0}
+td{padding:4px 6px;border-bottom:1px solid #f0e6e6}
+tr.click{cursor:pointer}tr.click:hover td{background:var(--blush)}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.scroll{overflow:auto;max-height:300px}
+.note{font-size:12px;color:var(--mute);margin:6px 0 0}
+.leaflet-popup-content{font:13px/1.4 Arial,sans-serif;margin:10px 12px}
+.leaflet-popup-content a.btn{color:#fff;padding:5px 8px;font-size:12px;margin:6px 4px 0 0}
+@media(max-width:1250px){.app,.app.nofilters{grid-template-columns:270px minmax(0,1fr);height:auto}.app.nofilters{grid-template-columns:minmax(0,1fr)}.side{grid-column:1/-1;border-left:0;border-top:1px solid var(--line)}.mapwrap{height:78vh;flex:none}}
+@media(max-width:760px){.app{grid-template-columns:1fr}.center{order:-1}aside.filters{border-right:0}.mapwrap{height:72vh}.kpis{width:100%;justify-content:space-between}.kpi{text-align:left}}
+</style>
+</head>
+<body>
+<div class="barricade"></div>
+<section class="band">
+  <div class="band-top">
+    <div>
+      <p class="brand">Texas Work Zone Crash Explorer · TxDOT CRIS 2017–2025</p>
+      <h1 id="headline">Work-zone-related crashes end in a severe injury more often than crashes that only happen inside a work zone</h1>
+      <p class="sub" id="headsub">Severe = the most seriously injured driver was killed or suspected seriously injured (K+A).</p>
+    </div>
+    <div class="figs" id="figs"></div>
+  </div>
+  <div class="tour" id="tour"><span>Explore a hotspot</span></div>
+</section>
+
+<div class="app" id="app">
+  <aside class="filters" id="filters">
+    <div class="row" style="margin-top:4px">
+      <button class="btn" id="resetBtn" type="button">Reset all filters</button>
+      <button class="btn alt" id="dlBtn" type="button">Download CSV</button>
+    </div>
+    <div class="field" style="margin-top:10px"><label for="idSearch"><b>Find a crash ID</b></label>
+      <div class="row"><input id="idSearch" inputmode="numeric" placeholder="e.g. 15515650" style="flex:1"><button class="btn gold" id="idGo" type="button">Go</button></div></div>
+    <div class="field"><label for="countySel"><b>County</b></label><select id="countySel"><option value="-1">All Texas counties</option></select></div>
+    <div class="field"><label><b>Years</b></label>
+      <div class="range"><select id="y0" aria-label="First year"></select><select id="y1" aria-label="Last year"></select></div></div>
+    <div class="field"><label><b>Hour of day</b></label>
+      <div class="range"><select id="h0" aria-label="From hour"></select><select id="h1" aria-label="To hour"></select></div></div>
+    <h3>Crash characteristics</h3>
+    <div id="catFilters"></div>
+    <h3>Contributing factors (any driver)</h3>
+    <div class="opts" id="flagFilters"></div>
+    <p class="note">Ticking a factor keeps only crashes with that factor; ticking several keeps crashes with all of them.</p>
+  </aside>
+
+  <div class="center">
+    <div class="chipbar">
+      <button class="ftoggle" id="fToggle" type="button" aria-expanded="true">Filters<span class="cnt" id="fCount" hidden></span></button>
+      <div class="chips" id="chips"></div>
+      <div class="kpis" id="kpis"></div>
+    </div>
+    <div class="mapwrap" id="mapwrap">
+      <div id="map"></div>
+      <div class="maptools">
+        <div class="pill">Show <span class="seg" id="modeSeg"><button type="button" data-m="auto" class="on">Auto</button><button type="button" data-m="hex">Hotspots</button><button type="button" data-m="dots">Crashes</button></span></div>
+        <label class="pill" id="hexPill">Hotspots by <select id="hexBy"><option value="count">Number of crashes</option><option value="rate">Severe-injury rate</option><option value="rel">Share work-zone related</option></select></label>
+        <label class="pill" id="colorPill">Color crashes by <select id="colorBy"></select></label>
+        <label class="pill">Map <select id="baseSel"><option value="light">Light</option><option value="night">Night</option><option value="osm">Streets</option><option value="sat">Satellite</option></select></label>
+        <label class="pill"><input type="checkbox" id="viewStats"> Stats for map view</label>
+      </div>
+      <div class="legend" id="legend"></div>
+      <div class="hint" id="hint"></div>
+      <div class="tip" id="tip" hidden></div>
+      <div class="loading" id="loading">Loading 239,046 crashes…</div>
+    </div>
+  </div>
+
+  <div class="side">
+    <div class="panel" id="selPanel">
+      <h2>Selected crash</h2>
+      <div class="empty">Zoom in until single crashes appear, then click one. Its location opens here in Google Maps, with links to the full map and Street View. You can also search a crash ID or click a row below.</div>
+    </div>
+    <div class="panel">
+      <h2 id="brkTitle">Breakdown</h2>
+      <div class="bars" id="brk"></div>
+      <p class="note">Bar = share of filtered crashes. Severe = crashes where the most seriously injured driver was K or A.</p>
+    </div>
+    <div class="panel">
+      <h2>Crashes by year</h2>
+      <div class="years" id="years"></div>
+      <div class="key"><span><i class="sw" style="background:#710000"></i>Work-zone related</span><span><i class="sw" style="background:#E0A82E"></i>Located in work zone</span></div>
+    </div>
+    <div class="panel">
+      <h2>Counties with the most crashes</h2>
+      <div class="scroll" style="max-height:240px"><table id="cTable"></table></div>
+      <p class="note">Click a county to zoom to it.</p>
+    </div>
+    <div class="panel">
+      <h2>Most severe crashes in the selection</h2>
+      <div class="scroll"><table id="tTable"></table></div>
+      <p class="note">Fatal first, then serious injury, newest first. Up to 150 rows; the CSV holds them all.</p>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="data.js"></script>
+<script>
+{
+const D = window.WZ_DATA, LF = window.L;
+const $ = id => document.getElementById(id);
+const fmt = n => n.toLocaleString('en-US');
+const pct = (a, b) => b ? (100 * a / b).toFixed(1) + '%' : '–';
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// ---------- decode ----------
+const N = D.id_delta.length;
+const code = new Int16Array(128); for (let i = 0; i < D.meta.alpha.length; i++) code[D.meta.alpha.charCodeAt(i)] = i;
+const unpack = s => { const a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = code[s.charCodeAt(i)]; return a; };
+const C = {}; for (const k in D.packed) C[k] = unpack(D.packed[k]);
+const ids = new Float64Array(N); { let s = 0; for (let i = 0; i < N; i++) { s += D.id_delta[i]; ids[i] = s; } }
+const lat = new Float64Array(N), lon = new Float64Array(N), px = new Float64Array(N), py = new Float64Array(N);
+const hasXY = new Uint8Array(N);
+for (let i = 0; i < N; i++) {
+  if (D.lat[i] === null) { lat[i] = lon[i] = NaN; continue; }
+  lat[i] = D.lat[i] / 1e5; lon[i] = D.lon[i] / 1e5; hasXY[i] = 1;
+  px[i] = (lon[i] + 180) / 360 * 256;                                  // Web Mercator pixels at zoom 0
+  const s = Math.sin(lat[i] * Math.PI / 180); py[i] = (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * 256;
+}
+const d0 = Date.UTC(2017, 0, 1), dayYear = [], dayStr = [];
+for (let d = 0; d < 3400; d++) { const t = new Date(d0 + d * 864e5); dayYear.push(t.getUTCFullYear()); dayStr.push(t.toISOString().slice(0, 10)); }
+const year = new Int16Array(N); for (let i = 0; i < N; i++) year[i] = dayYear[D.day[i]];
+const county = D.county, L = D.levels;
+const lvl = (k, name) => L[k].indexOf(name);
+
+// ---------- palettes (slide colors first) ----------
+const MAROON = '#710000', GOLD = '#E0A82E';
+const CAT6 = ['#710000', '#E0A82E', '#1F6FB2', '#3A7D44', '#7B4B94', '#CC4C02', '#8C8C8C'];
+const COLOR_VARS = {
+  outcome:  {label: 'Injury severity', colors: ['#F2CF73', '#CC4C02', '#710000'], night: ['#5A4A2C', '#B4501A', '#FFD24A']},
+  kabco:    {label: 'KABCO (most injured driver)', colors: ['#1A0000', '#710000', '#CC4C02', '#FE9929', '#F2CF73'], night: ['#FFF3C4', '#FFC233', '#D9661F', '#9C4A12', '#5A4A2C'], topFirst: true},
+  group:    {label: 'Work-zone related vs located', colors: [MAROON, GOLD], topFirst: true},
+  collision:{label: 'Collision type', colors: CAT6.slice(0, 5).concat('#8C8C8C')},
+  spd_band: {label: 'Speed limit', colors: ['#F2CF73', '#CC4C02', '#710000'], night: ['#5A4A2C', '#B4501A', '#FFD24A']},
+  light:    {label: 'Light condition', colors: ['#F2CF73', '#FE9929', '#1F6FB2', '#1A1A1A', '#B5B5B5']},
+  road:     {label: 'Road class', colors: CAT6},
+  zone:     {label: 'Work zone type', colors: [MAROON, '#1F6FB2'], topFirst: true},
+  area:     {label: 'Urban or rural', colors: ['#1F6FB2', '#3A7D44']},
+  weather:  {label: 'Weather', colors: ['#F2CF73', '#8C8C8C', '#1F6FB2', '#7B4B94', '#CFCFCF']},
+};
+// Night map: the same colors, re-stepped so they read on a dark ground; low classes dim, severe classes glow.
+const NIGHT = {'#710000': '#FF5A4E', '#1A0000': '#FFE08A', '#1A1A1A': '#9AA0A6', '#F2CF73': '#7A6638', '#B5B5B5': '#6B6B6B',
+  '#CFCFCF': '#6B6B6B', '#8C8C8C': '#8F8F8F', '#1F6FB2': '#4FA3F0', '#7B4B94': '#B58BD0', '#3A7D44': '#5FBF6C'};
+const night = () => baseKey === 'night';
+const colOf = c => night() ? (NIGHT[c] || c) : c;
+const colorFor = (k, i) => night() && COLOR_VARS[k].night ? COLOR_VARS[k].night[i] : colOf(COLOR_VARS[k].colors[i]);
+// Hotspot ramps: one hue family, light to dark (day) or dark to bright (night).
+const RAMP_DAY = ['#FBEBC0', '#F2CF73', '#E0A82E', '#CC4C02', '#8C1A00', '#4A0000'];
+const RAMP_NIGHT = ['#3D2A1E', '#6E3A14', '#A8520F', '#E07A1F', '#F7B23B', '#FFE9A8'];
+const ramp = () => night() ? RAMP_NIGHT : RAMP_DAY;
+
+const FILTER_VARS = [
+  ['group', 'Work-zone group', 'Group', true], ['outcome', 'Injury severity', 'Severity', true], ['kabco', 'KABCO level', 'KABCO', false],
+  ['zone', 'Work zone type', 'Zone', false], ['collision', 'Collision type', 'Collision', true], ['spd_band', 'Speed limit', 'Speed', false],
+  ['road', 'Road class', 'Road', false], ['area', 'Urban or rural', 'Area', false], ['light', 'Light condition', 'Light', false],
+  ['weather', 'Weather', 'Weather', false], ['surface', 'Road surface', 'Surface', false], ['inter', 'Intersection', 'Intersection', false], ['dow', 'Day of week', 'Day', false]];
+const FLAGS = [['Speeding-related', 1], ['Alcohol or drugs', 2], ['Distracted', 4], ['Fatigued or asleep', 8], ['Motorcycle involved', 16], ['Large truck involved', 32]];
+
+// ---------- state ----------
+const allow = {}; FILTER_VARS.forEach(([k]) => allow[k] = new Uint8Array(L[k].length).fill(1));
+let flagMask = 0, cty = -1, y0 = 2017, y1 = 2025, h0 = 0, h1 = 24, colorBy = 'outcome', mode = 'auto', hexBy = 'count', baseKey = 'light';
+const hidden = {};
+let keep = new Uint8Array(N);
+
+// ---------- headline band (whole sample, fixed) ----------
+{
+  const g = [[0, 0], [0, 0]], sp = [[0, 0], [0, 0], [0, 0]]; let fatal = 0;
+  for (let i = 0; i < N; i++) { const sv = C.outcome[i] === 2; g[C.group[i]][0]++; g[C.group[i]][1] += sv; sp[C.spd_band[i]][0]++; sp[C.spd_band[i]][1] += sv; fatal += C.kabco[i] === 0; }
+  const r = a => (100 * a[1] / a[0]).toFixed(1) + '%';
+  $('headline').textContent = `Work-zone-related crashes are more often severe: ${r(g[0])} vs ${r(g[1])}`;
+  $('headsub').textContent = `Share of crashes where the most seriously injured driver was killed or seriously injured (K+A), work-zone related vs only located in a work zone. At 60+ mph limits it is ${r(sp[2])}, against ${r(sp[0])} at 40 mph or less.`;
+  $('figs').innerHTML = [[fmt(N), 'crashes, 2017–2025'], [fmt(g[0][0]), 'work-zone related'], [fmt(fatal), 'fatal crashes'], [r(sp[2]), 'severe at 60+ mph']]
+    .map(([a, b]) => `<div class="fig"><b>${a}</b><span>${b}</span></div>`).join('');
+}
+
+// ---------- filter UI ----------
+const catBox = $('catFilters');
+catBox.innerHTML = FILTER_VARS.map(([k, label, , open]) => `<details class="fgroup" ${open ? 'open' : ''}>
+  <summary>${label} <em id="sum_${k}">all</em></summary>
+  <div class="opts"><div><button class="mini" type="button" data-all="${k}">all</button><button class="mini" type="button" data-none="${k}">none</button></div>
+  ${L[k].map((v, i) => `<label><input type="checkbox" data-k="${k}" data-i="${i}" checked> ${esc(v)}<span class="n" id="n_${k}_${i}"></span></label>`).join('')}</div></details>`).join('');
+catBox.addEventListener('change', e => { const t = e.target; if (!t.dataset.k) return; allow[t.dataset.k][+t.dataset.i] = t.checked ? 1 : 0; clearTour(); update(); });
+catBox.addEventListener('click', e => {
+  const k = e.target.dataset.all || e.target.dataset.none; if (!k) return;
+  setAllow(k, e.target.dataset.all ? null : []); clearTour(); update();
+});
+function setAllow(k, list) { // list = array of level indexes to keep, or null for all
+  allow[k].fill(list ? 0 : 1); if (list) list.forEach(i => allow[k][i] = 1);
+  catBox.querySelectorAll(`input[data-k="${k}"]`).forEach(c => c.checked = !!allow[k][+c.dataset.i]);
+}
+$('flagFilters').innerHTML = FLAGS.map(([l, b]) => `<label><input type="checkbox" data-b="${b}"> ${l}<span class="n" id="nf_${b}"></span></label>`).join('');
+$('flagFilters').addEventListener('change', e => { const b = +e.target.dataset.b; flagMask = e.target.checked ? flagMask | b : flagMask & ~b; clearTour(); update(); });
+const fillSel = (id, from, to, f) => { const s = $(id); for (let y = from; y <= to; y++) s.add(new Option(f(y), y)); return s; };
+const hl = h => h === 24 ? '24:00' : String(h).padStart(2, '0') + ':00';
+fillSel('y0', 2017, 2025, y => 'From ' + y).onchange = e => { y0 = +e.target.value; update(); };
+fillSel('y1', 2017, 2025, y => 'To ' + y).onchange = e => { y1 = +e.target.value; update(); };
+fillSel('h0', 0, 23, h => 'From ' + hl(h)).onchange = e => { h0 = +e.target.value; update(); };
+fillSel('h1', 1, 24, h => 'To ' + hl(h)).onchange = e => { h1 = +e.target.value; update(); };
+const syncSelects = () => { $('y0').value = y0; $('y1').value = y1; $('h0').value = h0; $('h1').value = h1; $('countySel').value = cty; };
+const cs = $('countySel');
+L.county.map((c, i) => [c, i]).sort().forEach(([c, i]) => cs.add(new Option(c, i)));
+cs.onchange = () => { cty = +cs.value; clearTour(); update(); fitToSelection(); };
+const cb = $('colorBy');
+for (const k in COLOR_VARS) cb.add(new Option(COLOR_VARS[k].label, k));
+cb.onchange = () => { colorBy = cb.value; refreshMap(); renderStats(); };
+$('hexBy').onchange = e => { hexBy = e.target.value; refreshMap(); };
+$('modeSeg').addEventListener('click', e => { const m = e.target.dataset.m; if (!m) return; mode = m; refreshMap(); });
+
+function resetFilters() {
+  FILTER_VARS.forEach(([k]) => setAllow(k, null));
+  document.querySelectorAll('#flagFilters input').forEach(c => c.checked = false); flagMask = 0;
+  cty = -1; y0 = 2017; y1 = 2025; h0 = 0; h1 = 24; syncSelects();
+  for (const k in hidden) delete hidden[k];
+}
+$('resetBtn').onclick = () => { resetFilters(); clearTour(); update(); map.setView([31.2, -99.3], 6); };
+
+// ---------- filter drawer ----------
+$('fToggle').onclick = () => {
+  const app = $('app'), off = app.classList.toggle('nofilters');
+  $('fToggle').setAttribute('aria-expanded', String(!off));
+  setTimeout(() => map.invalidateSize(), 50);
+};
+
+// ---------- filtering ----------
+function passes(i) {
+  if (year[i] < y0 || year[i] > y1) return false;
+  const h = C.hour[i]; if (h !== 24 && (h < h0 || h >= h1)) return false;
+  if (cty >= 0 && county[i] !== cty) return false;
+  if ((C.flags[i] & flagMask) !== flagMask) return false;
+  for (let j = 0; j < FILTER_VARS.length; j++) { const k = FILTER_VARS[j][0]; if (!allow[k][C[k][i]]) return false; }
+  return true;
+}
+function update() {
+  for (let i = 0; i < N; i++) keep[i] = passes(i) ? 1 : 0;
+  FILTER_VARS.forEach(([k]) => { const n = allow[k].reduce((a, b) => a + b, 0), el = $('sum_' + k);
+    el.textContent = n === allow[k].length ? 'all' : n + ' of ' + allow[k].length; el.className = n === allow[k].length ? '' : 'act'; });
+  renderChips(); refreshMap(); renderStats();
+}
+const visible = i => keep[i] && !(hidden[colorBy] && hidden[colorBy].has(C[colorBy][i]));
+
+// ---------- chips ----------
+function renderChips() {
+  const ch = [];
+  FILTER_VARS.forEach(([k, , short]) => {
+    const on = []; allow[k].forEach((v, i) => v && on.push(L[k][i]));
+    if (on.length === L[k].length) return;
+    ch.push({t: short, v: on.length === 0 ? 'none' : on.length <= 2 ? on.join(', ') : on.length + ' of ' + L[k].length, x: () => setAllow(k, null)});
+  });
+  if (cty >= 0) ch.push({t: 'County', v: L.county[cty], x: () => { cty = -1; syncSelects(); }});
+  if (y0 !== 2017 || y1 !== 2025) ch.push({t: 'Years', v: y0 === y1 ? y0 : y0 + '–' + y1, x: () => { y0 = 2017; y1 = 2025; syncSelects(); }});
+  if (h0 !== 0 || h1 !== 24) ch.push({t: 'Hours', v: hl(h0) + '–' + hl(h1), x: () => { h0 = 0; h1 = 24; syncSelects(); }});
+  FLAGS.forEach(([l, b]) => { if (flagMask & b) ch.push({t: 'Factor', v: l, x: () => { flagMask &= ~b; document.querySelector(`#flagFilters input[data-b="${b}"]`).checked = false; }}); });
+  for (const k in hidden) if (hidden[k].size) ch.push({t: 'Hidden on map', v: [...hidden[k]].map(i => L[k][i]).join(', '), x: () => delete hidden[k]});
+  chipActions = ch.map(c => c.x);
+  $('chips').innerHTML = ch.length ? ch.map((c, j) => `<span class="chip"><span><b>${esc(c.t)}:</b> ${esc(c.v)}</span><button type="button" data-x="${j}" aria-label="Remove ${esc(c.t)} filter">×</button></span>`).join('') +
+    (ch.length > 1 ? '<button class="chip clear" type="button" data-x="all">Clear all</button>' : '') : '<span class="none">All 239,046 crashes · no filters</span>';
+  $('fCount').hidden = !ch.length; $('fCount').textContent = ch.length;
+}
+let chipActions = [];
+$('chips').addEventListener('click', e => {
+  const x = e.target.dataset.x; if (x === undefined) return;
+  if (x === 'all') resetFilters(); else chipActions[+x]();
+  clearTour(); update();
+});
+
+// ---------- map ----------
+const map = LF.map('map', {zoomControl: true, minZoom: 5}).setView([31.2, -99.3], 6);
+const esri = n => `https://server.arcgisonline.com/ArcGIS/rest/services/${n}/MapServer/tile/{z}/{y}/{x}`;
+const bases = {
+  light: LF.tileLayer(esri('Canvas/World_Light_Gray_Base'), {maxZoom: 20, maxNativeZoom: 16, attribution: 'Tiles &copy; Esri, HERE, Garmin, OpenStreetMap contributors'}),
+  night: LF.tileLayer(esri('Canvas/World_Dark_Gray_Base'), {maxZoom: 20, maxNativeZoom: 16, attribution: 'Tiles &copy; Esri, HERE, Garmin, OpenStreetMap contributors'}),
+  // OpenStreetMap's own tile servers block pages opened from a file (no referrer), so Streets uses Esri's street map.
+  osm: LF.tileLayer(esri('World_Street_Map'), {maxZoom: 20, maxNativeZoom: 19, attribution: 'Tiles &copy; Esri, HERE, Garmin, USGS, OpenStreetMap contributors'}),
+  sat: LF.tileLayer(esri('World_Imagery'), {maxZoom: 19, attribution: 'Imagery &copy; Esri, Maxar, Earthstar Geographics'})};
+let base = bases.light.addTo(map);
+$('baseSel').onchange = e => { map.removeLayer(base); baseKey = e.target.value; base = bases[baseKey].addTo(map); refreshMap(); };
+
+const HEX_R = 13, SQ3 = Math.sqrt(3), MIN_N = 15;
+const showHex = () => mode === 'hex' || (mode === 'auto' && map.getZoom() <= 9);
+let hexes = new Map(), hexBreaks = [];
+
+// Hotspot value and its color for the current measure.
+function hexVal(h) { return hexBy === 'count' ? h.n : hexBy === 'rate' ? h.s / h.n : h.r / h.n; }
+function hexColor(h) {
+  const R = ramp();
+  if (hexBy !== 'count' && h.n < MIN_N) return night() ? '#3a3a3a' : '#D9D4CF';
+  const v = hexVal(h); let j = 0; while (j < hexBreaks.length && v >= hexBreaks[j]) j++;
+  return R[j];
+}
+const RATE_BREAKS = [0.01, 0.02, 0.03, 0.05, 0.08], REL_BREAKS = [0.05, 0.1, 0.2, 0.35, 0.5];
+
+const CrashLayer = LF.Layer.extend({
+  onAdd(m) { this._c = LF.DomUtil.create('canvas', 'leaflet-zoom-hide'); m.getPanes().overlayPane.appendChild(this._c); m.on('moveend resize', this.redraw, this); this.redraw(); },
+  redraw() {
+    if (!this._c) return;
+    const m = map, size = m.getSize(), r = window.devicePixelRatio || 1, cv = this._c;
+    cv.width = size.x * r; cv.height = size.y * r; cv.style.width = size.x + 'px'; cv.style.height = size.y + 'px';
+    LF.DomUtil.setPosition(cv, m.containerPointToLayerPoint([0, 0]));
+    const g = cv.getContext('2d'); g.setTransform(r, 0, 0, r, 0, 0);
+    const z = m.getZoom(), sc = Math.pow(2, z), o = m.getPixelBounds().min;
+    if (showHex()) return this.drawHex(g, sc, o, size);
+    hexes = new Map();
+    const rad = z <= 6 ? 1.6 : z <= 8 ? 2.2 : z <= 10 ? 3 : z <= 13 ? 4 : 6;
+    const cv2 = COLOR_VARS[colorBy], col = C[colorBy], nLev = L[colorBy].length;
+    const order = [...Array(nLev).keys()]; if (cv2.topFirst) order.reverse();
+    const pos = new Array(nLev); order.forEach((lv, j) => pos[lv] = j);
+    const buckets = order.map(() => []);
+    for (let i = 0; i < N; i++) {
+      if (!hasXY[i] || !visible(i)) continue;
+      const x = px[i] * sc - o.x, y = py[i] * sc - o.y;
+      if (x < -8 || y < -8 || x > size.x + 8 || y > size.y + 8) continue;
+      buckets[pos[col[i]]].push(x, y);
+    }
+    buckets.forEach((b, j) => {
+      const fill = colorFor(colorBy, order[j]), top = j >= order.length - 1 - (order.length > 3 ? 1 : 0) && order.length > 1;
+      g.fillStyle = fill; g.beginPath();
+      for (let k = 0; k < b.length; k += 2) { g.moveTo(b[k] + rad, b[k + 1]); g.arc(b[k], b[k + 1], rad, 0, 6.2832); }
+      if (night()) { g.globalAlpha = top ? 1 : .7; g.shadowColor = top ? fill : 'transparent'; g.shadowBlur = top ? 10 : 0; g.fill(); g.shadowBlur = 0; }
+      else { g.globalAlpha = z <= 7 ? .75 : .9; g.fill(); if (rad > 2) { g.globalAlpha = 1; g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = rad > 3 ? 1 : .5; g.stroke(); } }
+      g.globalAlpha = 1;
+    });
+  },
+  drawHex(g, sc, o, size) {
+    hexes = new Map();
+    const R = HEX_R;
+    for (let i = 0; i < N; i++) {
+      if (!hasXY[i] || !visible(i)) continue;
+      const wx = px[i] * sc, wy = py[i] * sc;
+      if (wx < o.x - 2 * R || wy < o.y - 2 * R || wx > o.x + size.x + 2 * R || wy > o.y + size.y + 2 * R) continue;
+      // pointy-top axial coordinates in world pixels, cube rounding
+      const qf = (SQ3 / 3 * wx - wy / 3) / R, rf = (2 / 3 * wy) / R, sf = -qf - rf;
+      let q = Math.round(qf), rr = Math.round(rf); const s = Math.round(sf);
+      const dq = Math.abs(q - qf), dr = Math.abs(rr - rf), ds = Math.abs(s - sf);
+      if (dq > dr && dq > ds) q = -rr - s; else if (dr > ds) rr = -q - s;
+      const key = q + ',' + rr; let h = hexes.get(key);
+      if (!h) hexes.set(key, h = {q, r_: rr, n: 0, s: 0, r: 0, f: 0});
+      h.n++; h.s += C.outcome[i] === 2; h.r += C.group[i] === 0; h.f += C.kabco[i] === 0;
+    }
+    const vals = [...hexes.values()];
+    if (hexBy === 'count') { // sextile breaks of the hexes on screen, rounded to readable numbers
+      const v = vals.map(h => h.n).sort((a, b) => a - b), nice = x => x < 10 ? Math.ceil(x) : x < 100 ? Math.ceil(x / 5) * 5 : Math.ceil(x / 50) * 50;
+      hexBreaks = [1, 2, 3, 4, 5].map(k => nice(v[Math.floor(k * v.length / 6)] || 1)).filter((b, j, a) => j === 0 || b > a[j - 1]);
+    } else hexBreaks = hexBy === 'rate' ? RATE_BREAKS : REL_BREAKS;
+    g.lineWidth = 1; g.strokeStyle = night() ? 'rgba(0,0,0,.55)' : 'rgba(255,255,255,.9)';
+    vals.sort((a, b) => hexVal(a) - hexVal(b)).forEach(h => {
+      const cx = R * SQ3 * (h.q + h.r_ / 2) - o.x, cy = R * 1.5 * h.r_ - o.y; h.cx = cx; h.cy = cy;
+      g.beginPath();
+      for (let k = 0; k < 6; k++) { const a = Math.PI / 180 * (60 * k - 30); g[k ? 'lineTo' : 'moveTo'](cx + (R - .6) * Math.cos(a), cy + (R - .6) * Math.sin(a)); }
+      g.closePath(); g.fillStyle = hexColor(h); g.globalAlpha = night() ? .92 : .86; g.fill(); g.globalAlpha = 1; g.stroke();
+    });
+  }
+});
+const layer = new CrashLayer(); layer.addTo(map);
+function refreshMap() {
+  layer.redraw(); drawLegend();
+  document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.m === mode));
+  const hx = showHex();
+  $('hexPill').hidden = !hx; $('colorPill').hidden = hx;
+  $('mapwrap').classList.toggle('night', night());
+  $('hint').textContent = hx ? (mode === 'auto' ? 'Hotspots · zoom in or click a cell to see single crashes' : 'Hotspots · click a cell to zoom in') : 'Click any crash for its location and details';
+}
+map.on('zoomend', () => { if (mode === 'auto') refreshMap(); });
+
+// hex hover tooltip and click
+function hexAt(e) {
+  if (!showHex()) return null;
+  const p = e.containerPoint; let best = null, bd = HEX_R * HEX_R;
+  hexes.forEach(h => { const d = (h.cx - p.x) ** 2 + (h.cy - p.y) ** 2; if (d < bd) { bd = d; best = h; } });
+  return best;
+}
+map.on('mousemove', e => {
+  const h = hexAt(e), tip = $('tip');
+  if (!h) { tip.hidden = true; return; }
+  tip.innerHTML = `<b>${fmt(h.n)}</b> crash${h.n > 1 ? 'es' : ''} · ${pct(h.s, h.n)} severe${h.f ? ` · ${h.f} fatal` : ''}<br>${pct(h.r, h.n)} work-zone related`;
+  tip.hidden = false; const w = $('mapwrap').clientWidth;
+  tip.style.left = Math.min(e.containerPoint.x + 14, w - tip.offsetWidth - 6) + 'px'; tip.style.top = (e.containerPoint.y + 14) + 'px';
+});
+map.on('mouseout', () => $('tip').hidden = true);
+
+map.on('click', e => {
+  const h = hexAt(e);
+  if (h) { $('tip').hidden = true; map.setView(e.latlng, Math.min(map.getZoom() + 2, 12)); return; }
+  if (showHex()) return;
+  const z = map.getZoom(), sc = Math.pow(2, z), p = map.project(e.latlng, z);
+  let best = -1, bd = 12 * 12;
+  for (let i = 0; i < N; i++) {
+    if (!hasXY[i] || !visible(i)) continue;
+    const dx = px[i] * sc - p.x, dy = py[i] * sc - p.y, d = dx * dx + dy * dy;
+    if (d < bd) { bd = d; best = i; }
+  }
+  if (best >= 0) select(best, false);
+});
+
+// ---------- hotspot tour ----------
+const TOUR = [
+  {t: 'Houston', county: 'Harris'},
+  {t: 'Dallas–Fort Worth', b: [[32.55, -97.55], [33.12, -96.55]]},
+  {t: 'Austin I-35', b: [[30.12, -97.86], [30.52, -97.58]]},
+  {t: 'San Antonio', county: 'Bexar'},
+  {t: 'El Paso', county: 'El Paso'},
+  {t: 'Fatal crashes statewide', f: {kabco: ['K - Fatal']}, color: 'group'},
+  {t: 'Dark, rural, 60+ mph', f: {area: ['Rural'], light: ['Dark, not lighted'], spd_band: ['60 mph or more']}, color: 'outcome', m: 'dots'},
+  {t: 'Speeding-related severe', f: {outcome: ['Severe injury (K+A)']}, flags: 1, color: 'collision', m: 'dots'}];
+$('tour').insertAdjacentHTML('beforeend', TOUR.map((s, j) => `<button type="button" data-t="${j}">${esc(s.t)}</button>`).join(''));
+function clearTour() { document.querySelectorAll('#tour button').forEach(b => b.classList.remove('on')); }
+$('tour').addEventListener('click', e => {
+  const j = e.target.dataset.t; if (j === undefined) return; const s = TOUR[+j];
+  resetFilters();
+  if (s.f) for (const k in s.f) setAllow(k, s.f[k].map(v => lvl(k, v)));
+  if (s.flags) { flagMask = s.flags; document.querySelector(`#flagFilters input[data-b="${s.flags}"]`).checked = true; }
+  if (s.county) { cty = L.county.indexOf(s.county); syncSelects(); }
+  colorBy = s.color || 'outcome'; cb.value = colorBy; mode = s.m || 'auto';
+  update(); clearTour(); e.target.classList.add('on');
+  if (s.b) map.flyToBounds(s.b, {duration: 1.2}); else if (s.county) fitToSelection(); else map.flyTo([31.2, -99.3], 6, {duration: 1});
+  $('mapwrap').scrollIntoView({behavior: 'smooth', block: 'nearest'});
+});
+
+// ---------- selection ----------
+const SEVCOL = ['#F2CF73', '#CC4C02', '#710000'];
+const gmaps = i => `https://www.google.com/maps/search/?api=1&query=${lat[i]},${lon[i]}`;
+const street = i => `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat[i]},${lon[i]}`;
+function flagText(f) { const t = FLAGS.filter(([, b]) => f & b).map(([l]) => l); return t.length ? t.join(', ') : 'None recorded'; }
+let marker = null;
+function select(i, fly) {
+  const o = C.outcome[i], badge = `<span class="sev" style="background:${SEVCOL[o]};color:${o ? '#fff' : '#1A1A1A'}">${esc(L.outcome[o])}</span>`;
+  const panel = $('selPanel');
+  const rows = [['Crash ID', ids[i]], ['Date', dayStr[D.day[i]] + ' (' + L.dow[C.dow[i]] + ')'], ['Time', C.hour[i] === 24 ? 'Unknown' : hl(C.hour[i]) + '–' + String(C.hour[i]).padStart(2, '0') + ':59'],
+    ['Group', L.group[C.group[i]]], ['Zone type', L.zone[C.zone[i]]], ['KABCO', L.kabco[C.kabco[i]]],
+    ['Injured / killed', D.inj[i] + ' / ' + D.death[i]], ['Drivers', C.ndrv[i]], ['Collision', L.collision[C.collision[i]]],
+    ['Speed limit', C.spd5[i] * 5 + ' mph'], ['Road class', L.road[C.road[i]]], ['Area', L.area[C.area[i]] + ', ' + L.inter[C.inter[i]].toLowerCase()],
+    ['Light', L.light[C.light[i]]], ['Weather / surface', L.weather[C.weather[i]] + ' / ' + L.surface[C.surface[i]]],
+    ['Factors', flagText(C.flags[i])], ['County / city', (L.county[county[i]] || '–') + ' / ' + (L.city[D.city[i]] || '–')],
+    ['Latitude, longitude', hasXY[i] ? lat[i].toFixed(5) + ', ' + lon[i].toFixed(5) : 'Not recorded']];
+  panel.innerHTML = `<h2>Selected crash ${badge}</h2>
+    ${hasXY[i] ? `<div class="row"><a class="btn" href="${gmaps(i)}" target="_blank" rel="noopener">Open in Google Maps</a><a class="btn gold" href="${street(i)}" target="_blank" rel="noopener">Street View</a><button class="btn alt" type="button" id="zoomSel">Zoom map here</button></div>
+    <iframe class="gm" loading="lazy" referrerpolicy="no-referrer-when-downgrade" title="Google Maps satellite view of the crash location" src="https://maps.google.com/maps?q=${lat[i]},${lon[i]}&z=18&t=k&output=embed"></iframe>` : '<div class="empty">This crash has no valid coordinates in CRIS, so it cannot be placed on the map.</div>'}
+    <dl class="det">${rows.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl>`;
+  if (hasXY[i]) {
+    $('zoomSel').onclick = () => map.flyTo([lat[i], lon[i]], 17);
+    if (marker) map.removeLayer(marker);
+    marker = LF.circleMarker([lat[i], lon[i]], {radius: 13, color: night() ? '#FFE08A' : '#1A1A1A', weight: 3, fill: false, interactive: false}).addTo(map);
+    LF.popup({offset: [0, -8]}).setLatLng([lat[i], lon[i]]).setContent(`<b>Crash ${ids[i]}</b><br>${esc(dayStr[D.day[i]])} · ${esc(L.kabco[C.kabco[i]])}<br>${esc(L.collision[C.collision[i]])}, ${C.spd5[i] * 5} mph<br>
+      <a class="btn" href="${gmaps(i)}" target="_blank" rel="noopener">Google Maps</a><a class="btn" href="${street(i)}" target="_blank" rel="noopener">Street View</a>`).openOn(map);
+    if (fly) map.flyTo([lat[i], lon[i]], Math.max(map.getZoom(), 16));
+  }
+  if (window.innerWidth <= 1250 && fly) panel.scrollIntoView({behavior: 'smooth'});
+}
+function searchId() {
+  const q = +$('idSearch').value.trim(); if (!q) return;
+  let lo = 0, hi = N - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (ids[m] < q) lo = m + 1; else hi = m; }
+  if (ids[lo] === q) select(lo, true);
+  else $('selPanel').innerHTML = `<h2>Selected crash</h2><div class="empty">Crash ID ${esc(q)} is not in the 239,046-crash analysis sample.</div>`;
+}
+$('idGo').onclick = searchId;
+$('idSearch').onkeydown = e => { if (e.key === 'Enter') searchId(); };
+
+function fitToSelection(only) {
+  let a = 90, b = -180, c = -90, d = 180, n = 0;
+  for (let i = 0; i < N; i++) { if (!hasXY[i] || !keep[i] || (only !== undefined && county[i] !== only)) continue; n++;
+    if (lat[i] < a) a = lat[i]; if (lat[i] > c) c = lat[i]; if (lon[i] > b) b = lon[i]; if (lon[i] < d) d = lon[i]; }
+  if (n) map.flyToBounds([[a, d], [c, b]], {padding: [30, 30], maxZoom: 15, duration: 1.1});
+}
+
+// ---------- legend ----------
+function drawLegend() {
+  const el = $('legend');
+  if (showHex()) {
+    const R = ramp(), lab = hexBy === 'count' ? 'Crashes per cell' : hexBy === 'rate' ? 'Severe (K+A) rate per cell' : 'Share work-zone related per cell';
+    const f = v => hexBy === 'count' ? fmt(v) : Math.round(v * 100) + '%', b = hexBreaks;
+    const rows = R.slice(0, b.length + 1).map((c, j) => [c, j === 0 ? 'under ' + f(b[0]) : j === b.length ? f(b[j - 1]) + ' or more' : f(b[j - 1]) + '–' + (hexBy === 'count' ? fmt(b[j] - 1) : f(b[j]))]);
+    if (hexBy !== 'count') rows.push([night() ? '#3a3a3a' : '#D9D4CF', 'fewer than ' + MIN_N + ' crashes']);
+    el.innerHTML = `<h4>${lab}</h4>` + rows.map(([c, t]) => `<div><i class="hexsw" style="background:${c}"></i>${t}</div>`).join('');
+    return;
+  }
+  const v = COLOR_VARS[colorBy], h = hidden[colorBy] || new Set();
+  el.innerHTML = `<h4>${esc(v.label)}</h4>` + L[colorBy].map((l, i) =>
+    `<div data-i="${i}" class="${h.has(i) ? 'off' : ''}" title="Click to hide or show"><i class="sw" style="background:${colorFor(colorBy, i)}"></i>${esc(l)}</div>`).join('') +
+    '<p class="note" style="margin:4px 0 0">Click an item to hide or show it.</p>';
+}
+$('legend').addEventListener('click', e => {
+  const r = e.target.closest('[data-i]'); if (!r) return;
+  const h = hidden[colorBy] || (hidden[colorBy] = new Set()), i = +r.dataset.i;
+  h.has(i) ? h.delete(i) : h.add(i); renderChips(); refreshMap(); renderStats();
+});
+
+// ---------- statistics ----------
+const viewChk = $('viewStats');
+viewChk.onchange = renderStats; map.on('moveend', () => { if (viewChk.checked) renderStats(); });
+function renderStats() {
+  const useView = viewChk.checked, bd = map.getBounds();
+  const s = bd.getSouth(), n = bd.getNorth(), w = bd.getWest(), e = bd.getEast();
+  const nLev = L[colorBy].length, cnt = new Array(nLev).fill(0), sevc = new Array(nLev).fill(0);
+  const yr = {}; for (let y = 2017; y <= 2025; y++) yr[y] = [0, 0];
+  const cc = new Map(), facN = {}; FLAGS.forEach(([, b]) => facN[b] = 0);
+  const catN = {}; FILTER_VARS.forEach(([k]) => catN[k] = new Array(L[k].length).fill(0));
+  let tot = 0, severe = 0, fatal = 0, related = 0; const top = [];
+  for (let i = 0; i < N; i++) {
+    if (!visible(i)) continue;
+    if (useView && !(hasXY[i] && lat[i] >= s && lat[i] <= n && lon[i] >= w && lon[i] <= e)) continue;
+    tot++; const sv = C.outcome[i] === 2; severe += sv; fatal += C.kabco[i] === 0; related += C.group[i] === 0;
+    cnt[C[colorBy][i]]++; if (sv) sevc[C[colorBy][i]]++;
+    yr[year[i]][C.group[i]]++;
+    const k = county[i]; let r = cc.get(k); if (!r) cc.set(k, r = [0, 0]); r[0]++; r[1] += sv;
+    for (const [, b] of FLAGS) if (C.flags[i] & b) facN[b]++;
+    if (C.kabco[i] <= 1) top.push(i);
+  }
+  for (let i = 0; i < N; i++) if (keep[i]) FILTER_VARS.forEach(([k]) => catN[k][C[k][i]]++);
+  FILTER_VARS.forEach(([k]) => catN[k].forEach((v, j) => $(`n_${k}_${j}`).textContent = fmt(v)));
+  FLAGS.forEach(([, b]) => $('nf_' + b).textContent = fmt(facN[b]));
+
+  $('kpis').innerHTML = [[fmt(tot), useView ? 'in map view' : 'crashes'], [pct(severe, tot), 'severe (K+A)'], [fmt(fatal), 'fatal'], [pct(related, tot), 'related']]
+    .map(([a, b]) => `<div class="kpi"><b>${a}</b><span>${b}</span></div>`).join('');
+
+  const v = COLOR_VARS[colorBy], mx = Math.max(1, ...cnt);
+  $('brkTitle').textContent = v.label + (useView ? ' · map view' : '');
+  $('brk').innerHTML = `<div class="b h"><span></span><span>share of crashes</span><span class="v">crashes</span><span class="v">severe</span></div>` +
+    L[colorBy].map((l, i) => `<div class="b" title="${esc(l)}: ${fmt(cnt[i])} crashes, ${pct(sevc[i], cnt[i])} severe">
+      <span class="t"><i class="sw" style="background:${v.colors[i]}"></i>${esc(l)}</span>
+      <span class="trk"><i style="width:${(100 * cnt[i] / mx).toFixed(1)}%;background:${v.colors[i]}"></i></span>
+      <span class="v">${fmt(cnt[i])}</span><span class="v">${pct(sevc[i], cnt[i])}</span></div>`).join('');
+
+  const ym = Math.max(1, ...Object.values(yr).map(a => a[0] + a[1]));
+  $('years').innerHTML = Object.entries(yr).map(([y, [a, b]]) => `<div class="c" title="${y}: ${fmt(a)} related, ${fmt(b)} located">
+    <span>${a + b >= 1000 ? (Math.round((a + b) / 100) / 10) + 'k' : a + b}</span>
+    <div class="s" style="height:${(100 * (a + b) / ym).toFixed(1)}%"><i style="height:${a + b ? 100 * a / (a + b) : 0}%;background:${MAROON}"></i><i style="height:${a + b ? 100 * b / (a + b) : 0}%;background:${GOLD}"></i></div>
+    <span>'${String(y).slice(2)}</span></div>`).join('');
+
+  const cl = [...cc.entries()].filter(([k]) => k >= 0).sort((a, b) => b[1][0] - a[1][0]).slice(0, 40);
+  $('cTable').innerHTML = '<thead><tr><th>County</th><th class="num">Crashes</th><th class="num">Severe</th><th class="num">Severe %</th></tr></thead><tbody>' +
+    (cl.length ? cl.map(([k, [a, b]]) => `<tr class="click" data-c="${k}"><td>${esc(L.county[k])}</td><td class="num">${fmt(a)}</td><td class="num">${fmt(b)}</td><td class="num">${pct(b, a)}</td></tr>`).join('')
+      : '<tr><td colspan="4">No crashes match these filters.</td></tr>') + '</tbody>';
+
+  top.sort((a, b) => C.kabco[a] - C.kabco[b] || D.day[b] - D.day[a]);
+  $('tTable').innerHTML = '<thead><tr><th>Date</th><th>KABCO</th><th>Collision</th><th>County</th><th class="num">mph</th></tr></thead><tbody>' +
+    (top.length ? top.slice(0, 150).map(i => `<tr class="click" data-i="${i}"><td style="white-space:nowrap">${dayStr[D.day[i]]}</td><td>${C.kabco[i] ? 'A' : 'K'}</td><td>${esc(L.collision[C.collision[i]])}</td><td>${esc(L.county[county[i]] || '–')}</td><td class="num">${C.spd5[i] * 5}</td></tr>`).join('')
+      : '<tr><td colspan="5">No fatal or serious-injury crashes in this selection.</td></tr>') + '</tbody>';
+}
+$('cTable').addEventListener('click', e => { const r = e.target.closest('[data-c]'); if (r) fitToSelection(+r.dataset.c); });
+$('tTable').addEventListener('click', e => { const r = e.target.closest('[data-i]'); if (r) select(+r.dataset.i, true); });
+
+// ---------- CSV download ----------
+$('dlBtn').onclick = () => {
+  const head = ['crash_id', 'date', 'hour', 'group', 'zone', 'outcome', 'kabco', 'injured', 'killed', 'collision', 'speed_limit', 'road_class', 'area', 'intersection', 'light', 'weather', 'surface', 'factors', 'county', 'city', 'latitude', 'longitude', 'google_maps'];
+  const q = s => '"' + String(s).replace(/"/g, '""') + '"', out = [head.join(',')];
+  for (let i = 0; i < N; i++) { if (!visible(i)) continue;
+    out.push([ids[i], dayStr[D.day[i]], C.hour[i] === 24 ? '' : C.hour[i], q(L.group[C.group[i]]), q(L.zone[C.zone[i]]), q(L.outcome[C.outcome[i]]), q(L.kabco[C.kabco[i]]), D.inj[i], D.death[i],
+      q(L.collision[C.collision[i]]), C.spd5[i] * 5, q(L.road[C.road[i]]), L.area[C.area[i]], L.inter[C.inter[i]], q(L.light[C.light[i]]), q(L.weather[C.weather[i]]), q(L.surface[C.surface[i]]),
+      q(flagText(C.flags[i])), q(L.county[county[i]] || ''), q(L.city[D.city[i]] || ''), hasXY[i] ? lat[i] : '', hasXY[i] ? lon[i] : '', hasXY[i] ? gmaps(i) : ''].join(',')); }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([out.join('\n')], {type: 'text/csv'}));
+  a.download = 'work_zone_crashes_filtered.csv'; document.body.appendChild(a); a.click(); a.remove();
+};
+
+syncSelects(); update();
+$('loading').hidden = true;
+}
+</script>
+</body>
+</html>
